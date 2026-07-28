@@ -1,0 +1,53 @@
+root@pdb02:/usr/local/bin# cat install-lldpd
+#!/bin/bash
+
+FAILED=()
+INSTALLED=()
+SKIPPED=()
+
+for ctid in $(pct list | awk '$2=="running"{print $1}'); do
+    name=$(pct list | awk -v id="$ctid" '$1==id{print $3}')
+    echo "=== CT $ctid ($name) ==="
+
+    if pct exec "$ctid" -- dpkg -l lldpd 2>/dev/null | grep -q '^ii'; then
+        echo "-> lldpd sudah terinstall, skip"
+        SKIPPED+=("$ctid ($name)")
+    else
+        echo "-> lldpd tidak ada, installing..."
+
+        # update dulu, tapi kalau gagal diabaikan aja (lanjut install)
+        pct exec "$ctid" -- sh -c "apt update" >/dev/null 2>&1
+        if [ $? -ne 0 ]; then
+            echo "-> apt update gagal di CT $ctid, diabaikan, lanjut install..."
+        fi
+
+        pct exec "$ctid" -- sh -c "apt install -y lldpd"
+        if [ $? -eq 0 ]; then
+            echo "-> install SUKSES di CT $ctid"
+            INSTALLED+=("$ctid ($name)")
+        else
+            echo "-> install GAGAL di CT $ctid"
+            FAILED+=("$ctid ($name)")
+        fi
+    fi
+    echo ""
+done
+
+echo "=================================================="
+echo "                RESUME HASIL INSTALL"
+echo "=================================================="
+echo "Total CT diproses : $(( ${#INSTALLED[@]} + ${#SKIPPED[@]} + ${#FAILED[@]} ))"
+echo "Sudah terinstall (skip) : ${#SKIPPED[@]}"
+echo "Berhasil install        : ${#INSTALLED[@]}"
+echo "GAGAL install           : ${#FAILED[@]}"
+echo ""
+
+if [ ${#FAILED[@]} -gt 0 ]; then
+    echo "Daftar CT yang GAGAL install lldpd:"
+    for ct in "${FAILED[@]}"; do
+        echo "  - $ct"
+    done
+else
+    echo "Tidak ada CT yang gagal install."
+fi
+echo "=================================================="
